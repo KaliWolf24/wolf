@@ -105,6 +105,7 @@
         <p id="status-note" class="note">
           Waking Wolf downloads the model once. After that, your browser keeps it cached.
         </p>
+        <p id="status-detail" class="detail" hidden></p>
         <div
           id="bar"
           class="bar"
@@ -195,8 +196,13 @@
           var wake = document.getElementById("wake");
           var status = document.getElementById("status");
           if (status) status.hidden = false;
-          if (label) label.textContent = text;
-          if (note) note.textContent = text;
+          if (label) label.textContent = "Wolf couldn't start the model in this browser.";
+          if (note) note.textContent = "Tap Try again. The line below is the error the browser reported.";
+          var detail = document.getElementById("status-detail");
+          if (detail) {
+            detail.hidden = false;
+            detail.textContent = "Details: " + text;
+          }
           if (retry) retry.hidden = false;
           if (bar) bar.hidden = true;
           if (wake) {

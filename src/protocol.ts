@@ -9,7 +9,7 @@ export type WorkerIn =
 export type WorkerOut =
   | { type: "alive" }
   | { type: "progress"; ratio: number; label: string }
-  | { type: "ready"; kind: RunPlan["device"] }
+  | { type: "ready"; kind: RunPlan["device"]; modelId: string; modelName: string; dtype: string }
   | { type: "delta"; id: number; text: string }
   | { type: "done"; id: number; text: string }
   | { type: "error"; id?: number; message: string };

@@ -1,8 +1,11 @@
-import { MODEL_DTYPE, formatDownload } from "./model";
+import { QWEN, SMOL_135, SMOL_360, downloadBytes, formatMegabytes, type ModelSpec } from "./model";
 
 export interface RunPlan {
   device: "wasm" | "webgpu";
-  dtype: typeof MODEL_DTYPE;
+  /** Tried in order. A later model loads only if the earlier one throws. */
+  models: ModelSpec[];
+  /** Used when WebGPU throws. Same list as models when the plan is already WASM. */
+  wasmModels: ModelSpec[];
   maxNewTokens: number;
   maxPromptTokens: number;
 }
@@ -12,8 +15,6 @@ const IN_APP_TOKEN =
 
 export function isInAppBrowser(userAgent: string): boolean {
   if (IN_APP_TOKEN.test(userAgent)) return true;
-  // Grok's iOS browser is a WKWebView and often has no app token.
-  // Real Safari has Version/ and Safari/. Chrome iOS has CriOS/.
   const ios = /iPhone|iPad|iPod/i.test(userAgent);
   if (!ios || !/AppleWebKit/i.test(userAgent)) return false;
   if (!/Safari\//.test(userAgent)) return true;
@@ -21,17 +22,27 @@ export function isInAppBrowser(userAgent: string): boolean {
   return false;
 }
 
+export function isPhoneOrTablet(userAgent: string): boolean {
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)) return true;
+  try {
+    return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  } catch {
+    return false;
+  }
+}
+
+export function previewWakeLabel(userAgent: string): string {
+  if (!isPhoneOrTablet(userAgent)) return "Wake up Wolf";
+  return `Wake up Wolf (~${formatMegabytes(downloadBytes(SMOL_135))})`;
+}
+
 export function memoryRefusal(): string | null {
   try {
-    const nav = navigator as Navigator & { deviceMemory?: number };
-    const memory = nav.deviceMemory;
-    if (typeof memory === "number" && Number.isFinite(memory) && memory > 0 && memory <= 1) {
-      return `This device reports ${memory} GB of memory. Wolf's model is about ${formatDownload()}, which is too big for that limit, so the download was not started. Open Wolf on a computer.`;
-    }
     const heap = (performance as Performance & { memory?: { jsHeapSizeLimit?: number } }).memory
       ?.jsHeapSizeLimit;
-    if (typeof heap === "number" && heap > 0 && heap < 700_000_000) {
-      return `This browser only allows about ${Math.round(heap / 1_000_000)} MB for the page. Wolf's model is about ${formatDownload()}, so it can't load here. Open Wolf on a computer.`;
+    const need = downloadBytes(SMOL_135);
+    if (typeof heap === "number" && heap > 0 && heap < need + 40_000_000) {
+      return `This browser only allows about ${formatMegabytes(heap)} for the page. Wolf's phone model is about ${formatMegabytes(need)}, so it can't load here.`;
     }
   } catch {
     return null;
@@ -41,10 +52,6 @@ export function memoryRefusal(): string | null {
 
 export function deviceLabel(kind: RunPlan["device"]): string {
   return kind === "webgpu" ? "WebGPU" : "built-in fallback";
-}
-
-function isMobile(userAgent: string): boolean {
-  return /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent);
 }
 
 function isLowMemory(): boolean {
@@ -68,11 +75,13 @@ async function hasWebGPU(): Promise<boolean> {
 
 export async function choosePlan(): Promise<RunPlan> {
   try {
-    const constrained = isMobile(navigator.userAgent) || isLowMemory() || !(await hasWebGPU());
-    if (constrained) return phonePlan();
+    const phone = isPhoneOrTablet(navigator.userAgent) || isLowMemory();
+    if (phone) return phonePlan();
+    if (!(await hasWebGPU())) return desktopWasmPlan();
     return {
       device: "webgpu",
-      dtype: MODEL_DTYPE,
+      models: [QWEN],
+      wasmModels: [SMOL_360, SMOL_135],
       maxNewTokens: 180,
       maxPromptTokens: 2048,
     };
@@ -82,10 +91,23 @@ export async function choosePlan(): Promise<RunPlan> {
 }
 
 function phonePlan(): RunPlan {
+  // 360M's smallest q4/int8 file is 363 MB, over the iOS budget.
+  // Phones load 135M int8. Desktop WASM still tries 360M first.
   return {
     device: "wasm",
-    dtype: MODEL_DTYPE,
-    maxNewTokens: 64,
-    maxPromptTokens: 512,
+    models: [SMOL_135],
+    wasmModels: [SMOL_135],
+    maxNewTokens: 80,
+    maxPromptTokens: 384,
+  };
+}
+
+function desktopWasmPlan(): RunPlan {
+  return {
+    device: "wasm",
+    models: [SMOL_360, SMOL_135],
+    wasmModels: [SMOL_360, SMOL_135],
+    maxNewTokens: 96,
+    maxPromptTokens: 384,
   };
 }

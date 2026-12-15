@@ -1,5 +1,6 @@
 import type { Message, ProgressInfo } from "@huggingface/transformers";
-import { MODEL_ID } from "./model";
+import { errorText } from "./errors";
+import type { ModelSpec } from "./model";
 import { systemPrompt } from "./persona";
 import type { RunPlan } from "./plan";
 import { mapProgress } from "./progress";
@@ -40,11 +41,7 @@ let generator: ChatGenerator | null = null;
 let activePlan: RunPlan | null = null;
 let stopping: { interrupt: () => void } | null = null;
 
-export function errorText(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === "string" && error) return error;
-  return "Wolf couldn't start the model in this browser.";
-}
+export { errorText };
 
 export async function handleWorkerMessage(
   data: WorkerIn,
@@ -64,27 +61,76 @@ export async function handleWorkerMessage(
 async function load(plan: RunPlan, post: (message: WorkerOut) => void): Promise<void> {
   const runtime = await loadTransformers();
   post({ type: "progress", ratio: 0, label: "Loading Wolf's runtime…" });
-  let kind: RunPlan["device"] = plan.device;
-  try {
-    generator = await createGenerator(runtime, plan, post);
-    activePlan = plan;
-  } catch (error) {
-    if (plan.device === "wasm") throw error;
-    kind = "wasm";
-    activePlan = {
-      device: "wasm",
-      dtype: plan.dtype,
-      maxNewTokens: 64,
-      maxPromptTokens: 512,
-    };
-    post({
-      type: "progress",
-      ratio: 0,
-      label: "WebGPU didn't start. Switching to the built-in fallback…",
-    });
-    generator = await createGenerator(runtime, activePlan, post);
+  const loaded = await loadFirst(runtime, plan, post);
+  activePlan = loaded.plan;
+  post({
+    type: "ready",
+    kind: loaded.plan.device,
+    modelId: loaded.model.id,
+    modelName: loaded.model.name,
+    dtype: loaded.model.dtype,
+  });
+}
+
+async function loadFirst(
+  runtime: Transformers,
+  plan: RunPlan,
+  post: (message: WorkerOut) => void,
+): Promise<{ plan: RunPlan; model: ModelSpec }> {
+  const errors: string[] = [];
+  const first = await tryModels(runtime, plan.device, plan.models, plan, post, errors);
+  if (first) return first;
+  if (plan.device === "wasm") {
+    throw new Error(errors.join("\n"));
   }
-  post({ type: "ready", kind });
+  post({
+    type: "progress",
+    ratio: 0,
+    label: "WebGPU didn't start. Trying the smaller model…",
+  });
+  const wasmPlan: RunPlan = {
+    ...plan,
+    device: "wasm",
+    models: plan.wasmModels,
+    maxNewTokens: Math.min(plan.maxNewTokens, 80),
+    maxPromptTokens: Math.min(plan.maxPromptTokens, 384),
+  };
+  const second = await tryModels(runtime, "wasm", plan.wasmModels, wasmPlan, post, errors);
+  if (second) return second;
+  throw new Error(errors.join("\n"));
+}
+
+async function tryModels(
+  runtime: Transformers,
+  device: RunPlan["device"],
+  models: ModelSpec[],
+  plan: RunPlan,
+  post: (message: WorkerOut) => void,
+  errors: string[],
+): Promise<{ plan: RunPlan; model: ModelSpec } | null> {
+  for (let index = 0; index < models.length; index += 1) {
+    const model = models[index];
+    if (!model) continue;
+    try {
+      generator = await createGenerator(runtime, model, device, post);
+      return {
+        model,
+        plan: { ...plan, device, models: [model] },
+      };
+    } catch (error) {
+      generator = null;
+      errors.push(`${model.id} (${model.dtype}): ${errorText(error)}`);
+      const next = models[index + 1];
+      if (next) {
+        post({
+          type: "progress",
+          ratio: 0,
+          label: `${model.name} didn't start. Trying ${next.name}…`,
+        });
+      }
+    }
+  }
+  return null;
 }
 
 async function loadTransformers(): Promise<Transformers> {
@@ -151,7 +197,8 @@ function needsPlainWasm(): boolean {
 
 async function createGenerator(
   runtime: Transformers,
-  plan: RunPlan,
+  model: ModelSpec,
+  device: RunPlan["device"],
   post: (message: WorkerOut) => void,
 ): Promise<ChatGenerator> {
   const wasm = runtime.env.backends.onnx.wasm as WasmBackend | undefined;
@@ -160,9 +207,9 @@ async function createGenerator(
     wasm.proxy = false;
     if (!wasm.wasmPaths) wasm.wasmPaths = localWasmUrls();
   }
-  const created = await runtime.pipeline("text-generation", MODEL_ID, {
-    dtype: plan.dtype,
-    device: plan.device,
+  const created = await runtime.pipeline("text-generation", model.id, {
+    dtype: model.dtype,
+    device,
     progress_callback: (info: ProgressInfo) => {
       const update = mapProgress(info);
       if (update) post({ type: "progress", ratio: update.ratio, label: update.label });

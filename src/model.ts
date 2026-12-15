@@ -1,13 +1,45 @@
-export const MODEL_ID = "onnx-community/Qwen2.5-0.5B-Instruct-abliterated-ONNX";
-export const MODEL_NAME = "Qwen2.5 0.5B abliterated";
+export type ModelDtype = "q4" | "int8" | "q4f16";
 
-// Smallest ONNX file in the repo. onnx/model_q4.onnx is 769,164,744 bytes,
-// and the int8, uint8, bnb4, fp16, and fp32 files are larger too.
-export const MODEL_DTYPE = "q4f16" as const;
-export const WEIGHT_BYTES = 474_399_372;
-export const TOKENIZER_BYTES = 11_421_896;
-export const DOWNLOAD_BYTES = WEIGHT_BYTES + TOKENIZER_BYTES;
+export interface ModelSpec {
+  id: string;
+  name: string;
+  dtype: ModelDtype;
+  /** onnx/model_<dtype>.onnx size in bytes, from the Hugging Face tree API. */
+  weightBytes: number;
+  tokenizerBytes: number;
+}
 
-export function formatDownload(): string {
-  return `${Math.round(DOWNLOAD_BYTES / 1_000_000)} MB`;
+// Desktop WebGPU. Smallest file in this repo; q4 and int8 are larger.
+export const QWEN: ModelSpec = {
+  id: "onnx-community/Qwen2.5-0.5B-Instruct-abliterated-ONNX",
+  name: "Qwen2.5 0.5B abliterated",
+  dtype: "q4f16",
+  weightBytes: 474_399_372,
+  tokenizerBytes: 11_421_896,
+};
+
+// Smallest non-fp16 file. q4 is 386,495,938 bytes and q4f16 is mixed precision.
+export const SMOL_360: ModelSpec = {
+  id: "onnx-community/SmolLM2-360M-Instruct-ONNX",
+  name: "SmolLM2 360M",
+  dtype: "int8",
+  weightBytes: 363_115_149,
+  tokenizerBytes: 3_522_656,
+};
+
+// Smallest non-fp16 file. q4 is 180,581,125 bytes. No abliterated ONNX exists.
+export const SMOL_135: ModelSpec = {
+  id: "onnx-community/SmolLM2-135M-Instruct-ONNX",
+  name: "SmolLM2 135M",
+  dtype: "int8",
+  weightBytes: 135_658_354,
+  tokenizerBytes: 3_522_656,
+};
+
+export function downloadBytes(model: ModelSpec): number {
+  return model.weightBytes + model.tokenizerBytes;
+}
+
+export function formatMegabytes(bytes: number): string {
+  return `${Math.round(bytes / 1_000_000)} MB`;
 }

@@ -3,9 +3,10 @@ import "@fontsource/outfit/latin-400.css";
 import "@fontsource/outfit/latin-500.css";
 import "@fontsource/outfit/latin-600.css";
 import "./style.css";
+import { errorText } from "./errors";
 import { deviceLabel, loadEngine, type WolfEngine } from "./engine";
-import { MODEL_DTYPE, MODEL_NAME, formatDownload } from "./model";
-import { isInAppBrowser, memoryRefusal } from "./plan";
+import { SMOL_135, downloadBytes, formatMegabytes } from "./model";
+import { isInAppBrowser, isPhoneOrTablet, memoryRefusal, previewWakeLabel } from "./plan";
 import { WELCOME } from "./persona";
 import {
   loadAgeConfirmed,
@@ -36,6 +37,7 @@ const form = must<HTMLFormElement>("composer");
 const status = must<HTMLElement>("status");
 const statusLabel = must<HTMLElement>("status-label");
 const statusNote = must<HTMLElement>("status-note");
+const statusDetail = must<HTMLElement>("status-detail");
 const bar = must<HTMLElement>("bar");
 const barFill = must<HTMLElement>("bar-fill");
 const retry = must<HTMLButtonElement>("retry");
@@ -54,7 +56,7 @@ const clearDialog = must<HTMLDialogElement>("clear-dialog");
 const clearYes = must<HTMLButtonElement>("clear-yes");
 const clearNo = must<HTMLButtonElement>("clear-no");
 
-const CACHE_NOTE = `The first wake downloads about ${formatDownload()} once. After that, your browser keeps it cached.`;
+const CACHE_NOTE = "The first wake downloads the model once. After that, your browser keeps it cached.";
 
 let phase: Phase = "asleep";
 let acceptProgress = false;
@@ -234,9 +236,8 @@ function closeDialog(dialog: HTMLDialogElement): void {
 }
 
 function cacheNote(): string {
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent || "");
-  if (ios) {
-    return `Downloading about ${formatDownload()}. If this iPhone runs out of memory, the error shows here.`;
+  if (isPhoneOrTablet(navigator.userAgent || "")) {
+    return `Downloading about ${formatMegabytes(downloadBytes(SMOL_135))}. If this phone runs out of memory, the error shows here.`;
   }
   return CACHE_NOTE;
 }
@@ -246,13 +247,17 @@ function showAsleep(): void {
   setPhase("asleep");
   status.hidden = false;
   statusLabel.textContent = "Wolf is asleep.";
-  statusNote.textContent = `Waking Wolf downloads about ${formatDownload()} once. After that, your browser keeps it cached.`;
+  statusNote.textContent = isPhoneOrTablet(navigator.userAgent || "")
+    ? `Waking Wolf downloads about ${formatMegabytes(downloadBytes(SMOL_135))} once. After that, your browser keeps it cached.`
+    : "Waking Wolf downloads the model once. After that, your browser keeps it cached.";
+  statusDetail.hidden = true;
+  statusDetail.textContent = "";
   bar.hidden = true;
   retry.hidden = true;
   wake.hidden = false;
   wake.disabled = false;
   wake.classList.remove("is-waking");
-  wake.textContent = "Wake up Wolf";
+  wake.textContent = previewWakeLabel(navigator.userAgent || "");
 }
 
 function setupInAppTip(): void {
@@ -319,8 +324,9 @@ async function boot(): Promise<void> {
     );
     acceptProgress = false;
     app.dataset.device = engine.kind;
-    app.dataset.dtype = MODEL_DTYPE;
-    modelLine.textContent = `${MODEL_NAME} · ${MODEL_DTYPE} · ${deviceLabel(engine.kind)}`;
+    app.dataset.dtype = engine.dtype;
+    app.dataset.model = engine.modelId;
+    modelLine.textContent = `${engine.modelName} · ${engine.dtype} · ${deviceLabel(engine.kind)}`;
     status.hidden = true;
     setPhase("ready");
     draft.focus();
@@ -462,7 +468,7 @@ function setPhase(next: Phase): void {
   } else if (next === "asleep") {
     wake.disabled = false;
     wake.classList.remove("is-waking");
-    wake.textContent = "Wake up Wolf";
+    wake.textContent = previewWakeLabel(navigator.userAgent || "");
   } else if (next === "error") {
     wake.disabled = false;
     wake.classList.remove("is-waking");
@@ -487,6 +493,7 @@ function showProgress(ratio: number, label: string, indeterminate: boolean): voi
   wake.textContent = indeterminate ? "Waking up..." : `Waking up... ${percent}%`;
   statusLabel.textContent = indeterminate ? label : `${label} (${percent}%)`;
   statusNote.textContent = cacheNote();
+  statusDetail.hidden = true;
   bar.hidden = false;
   bar.classList.toggle("indeterminate", indeterminate);
   barFill.style.width = indeterminate ? "40%" : `${percent}%`;
@@ -505,19 +512,19 @@ function showFailure(error: unknown): void {
   bar.classList.remove("indeterminate");
   barFill.style.width = "0%";
   bar.setAttribute("aria-valuenow", "0");
-  const raw = error instanceof Error ? error.message || error.name : String(error ?? "Wolf couldn't start.");
-  statusLabel.textContent = raw || "Wolf couldn't start.";
+  const raw = errorText(error);
+  statusLabel.textContent = "Wolf couldn't start the model in this browser.";
   statusNote.textContent = failureNote(raw);
+  statusDetail.hidden = false;
+  statusDetail.textContent = `Details: ${raw}`;
 }
 
 function failureNote(raw: string): string {
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent || "");
   const memory = /out of memory|allocation|oom|memory|heap|too big|can't load|cannot load|jetsam/i.test(raw);
-  const died = /worker did not start|script error|worker failed|worker:/i.test(raw);
-  if (memory || (ios && died)) {
-    return `This browser can't keep Wolf's ${formatDownload()} model in memory. Close other apps, or open Wolf on a computer. ${raw}`;
+  if (memory) {
+    return "This phone doesn't have room for the model. Close other apps and tap Try again.";
   }
-  return raw;
+  return "Tap Try again. The line below is the error the browser reported.";
 }
 
 function resizeDraft(): void {

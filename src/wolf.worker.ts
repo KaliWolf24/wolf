@@ -14,10 +14,7 @@ self.onmessage = (event: MessageEvent<WorkerIn>) => {
   void import("./runtime")
     .then((runtime) => runtime.handleWorkerMessage(data, post))
     .catch((error: unknown) => {
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Wolf couldn't start the model in this browser.";
+      const message = error instanceof Error && error.message ? error.message : String(error ?? "Unknown error");
       const id = data.type === "generate" ? data.id : undefined;
       post({ type: "error", id, message });
     });

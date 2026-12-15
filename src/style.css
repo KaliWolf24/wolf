@@ -279,6 +279,15 @@ footer p,
   margin-top: 8px;
 }
 
+.detail {
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--faint);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .bar {
   margin-top: 10px;
   height: 8px;
@@ -313,6 +322,13 @@ footer p,
 #wake.is-waking:disabled {
   opacity: 1;
   cursor: progress;
+}
+
+#wake {
+  white-space: normal;
+  line-height: 1.2;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
 .inapp {

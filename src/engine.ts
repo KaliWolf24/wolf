@@ -11,6 +11,9 @@ export interface LoadUpdate {
 
 export interface WolfEngine {
   kind: EngineKind;
+  modelId: string;
+  modelName: string;
+  dtype: string;
   generate(
     history: ChatMessage[],
     uncensored: boolean,
@@ -262,6 +265,9 @@ function openSession(
         window.clearTimeout(startupTimer);
         resolve({
           kind: data.kind,
+          modelId: data.modelId,
+          modelName: data.modelName,
+          dtype: data.dtype,
           stop() {
             transport.send({ type: "stop" });
           },
@@ -270,7 +276,7 @@ function openSession(
           },
           generate(history, uncensored, onDelta) {
             if (crashed) {
-              return Promise.reject(new Error("Wolf couldn't start the model in this browser."));
+              return Promise.reject(new Error("The model crashed after it loaded."));
             }
             const id = ++nextId;
             return new Promise<string>((resolveReply, rejectReply) => {
