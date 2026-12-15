@@ -28,7 +28,7 @@ npm run preview
 
 The build lands in `dist/`. Preview it at the `/wolf/` path Vite prints. That folder is what the `gh-pages` branch serves. No API key, no backend, and nothing is billed to run a reply.
 
-A current Chrome, Edge, Safari, or Firefox can open it. A desktop browser with WebGPU runs the model there. A phone, a browser with 4 GB of memory or less, or a browser without WebGPU runs it on single-thread WASM inside a Web Worker, with a short prompt and a short reply, so the page is less likely to be killed. A reply is slower than a cloud chatbot. It is a small model, so it can be quirky.
+A current Chrome, Edge, Safari, or Firefox can open it. A desktop browser with WebGPU runs the model there. A phone, a browser with 4 GB of memory or less, or a browser without WebGPU runs it on single-thread WASM, with a short prompt and a short reply, so the page is less likely to be killed. GitHub Pages does not send the headers shared memory needs, so Wolf forces one WASM thread and does not use a proxy worker. The model starts in a module worker on iOS 15 and newer, and on the page itself when that worker cannot start. A reply is slower than a cloud chatbot. It is a small model, so it can be quirky. Wake up Wolf switches to “Waking up...” immediately. If loading throws, the real error stays on screen with Try again.
 
 ## The model
 

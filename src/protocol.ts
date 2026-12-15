@@ -7,6 +7,7 @@ export type WorkerIn =
   | { type: "stop" };
 
 export type WorkerOut =
+  | { type: "alive" }
   | { type: "progress"; ratio: number; label: string }
   | { type: "ready"; kind: RunPlan["device"] }
   | { type: "delta"; id: number; text: string }

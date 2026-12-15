@@ -5,11 +5,10 @@ import "@fontsource/outfit/latin-600.css";
 import "./style.css";
 import { deviceLabel, loadEngine, type WolfEngine } from "./engine";
 import { MODEL_DTYPE, MODEL_NAME, formatDownload } from "./model";
-import { isInAppBrowser } from "./plan";
+import { isInAppBrowser, memoryRefusal } from "./plan";
 import { WELCOME } from "./persona";
 import {
   loadAgeConfirmed,
-  loadAsked,
   loadMessages,
   loadUncensored,
   saveAgeConfirmed,
@@ -18,6 +17,13 @@ import {
   saveUncensored,
   type ChatMessage,
 } from "./storage";
+
+declare global {
+  interface Window {
+    __wolfBooted?: boolean;
+    __wolfWake?: boolean;
+  }
+}
 
 type Phase = "asleep" | "loading" | "ready" | "generating" | "error";
 
@@ -59,14 +65,31 @@ let engine: WolfEngine | null = null;
 let saveTimer = 0;
 let generation = 0;
 
-renderAll();
-syncUncensored();
-showAsleep();
-setupInAppTip();
-
-if (!loadAsked()) {
-  ageDialog.showModal();
+try {
+  installHandlers();
+  renderAll();
+  syncUncensored();
+  setupInAppTip();
+  closeDialog(ageDialog);
+  closeDialog(clearDialog);
+  if (window.__wolfWake) onWake();
+  else showAsleep();
+} catch (error) {
+  showFailure(error);
 }
+
+function installHandlers(): void {
+  window.addEventListener("error", (event) => {
+    if (event.target && event.target !== window) return;
+    if (phase === "ready" || phase === "generating") return;
+    const error = event.error instanceof Error ? event.error : new Error(event.message || "Wolf hit a snag in this browser.");
+    showFailure(error);
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    if (phase === "ready" || phase === "generating") return;
+    const reason = event.reason;
+    showFailure(reason instanceof Error ? reason : new Error(String(reason ?? "Wolf hit a snag in this browser.")));
+  });
 
 uncensoredButton.addEventListener("click", () => {
   if (uncensored) {
@@ -77,31 +100,31 @@ uncensoredButton.addEventListener("click", () => {
     setUncensored(true);
     return;
   }
-  if (!ageDialog.open) ageDialog.showModal();
+  openDialog(ageDialog);
 });
 
 ageYes.addEventListener("click", () => {
   saveAgeConfirmed();
   saveAsked();
   setUncensored(true);
-  ageDialog.close();
+  closeDialog(ageDialog);
 });
 
 ageNo.addEventListener("click", () => {
   saveAsked();
   setUncensored(false);
-  ageDialog.close();
+  closeDialog(ageDialog);
 });
 
 ageDialog.addEventListener("cancel", (event) => {
   event.preventDefault();
   saveAsked();
   setUncensored(false);
-  ageDialog.close();
+  closeDialog(ageDialog);
 });
 
 clearButton.addEventListener("click", () => {
-  if (!clearDialog.open) clearDialog.showModal();
+  openDialog(clearDialog);
 });
 
 clearYes.addEventListener("click", () => {
@@ -111,18 +134,18 @@ clearYes.addEventListener("click", () => {
   saveMessages(messages);
   renderAll();
   if (phase === "generating") setPhase(engine ? "ready" : "loading");
-  clearDialog.close();
+  closeDialog(clearDialog);
   announce.textContent = "Chat cleared.";
 });
 
-clearNo.addEventListener("click", () => clearDialog.close());
+clearNo.addEventListener("click", () => closeDialog(clearDialog));
 
 retry.addEventListener("click", () => {
-  void boot();
+  onWake();
 });
 
 wake.addEventListener("click", () => {
-  void boot();
+  onWake();
 });
 
 dismissTip.addEventListener("click", () => {
@@ -162,6 +185,61 @@ stop.addEventListener("click", () => {
 log.addEventListener("scroll", () => {
   pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 96;
 });
+}
+
+function onWake(): void {
+  window.__wolfBooted = true;
+  try {
+    markWaking();
+    void boot().catch((error: unknown) => {
+      showFailure(error);
+    });
+  } catch (error) {
+    showFailure(error);
+  }
+}
+
+function markWaking(): void {
+  if (phase === "loading" || phase === "generating") return;
+  wake.hidden = false;
+  wake.disabled = true;
+  wake.classList.add("is-waking");
+  wake.textContent = "Waking up...";
+  status.hidden = false;
+  retry.hidden = true;
+  statusLabel.textContent = "Waking up...";
+  statusNote.textContent = cacheNote();
+  bar.hidden = false;
+  bar.classList.add("indeterminate");
+  barFill.style.width = "40%";
+  bar.setAttribute("aria-valuenow", "0");
+}
+
+function openDialog(dialog: HTMLDialogElement): void {
+  if (dialog.open) return;
+  try {
+    dialog.setAttribute("open", "");
+  } catch (error) {
+    showFailure(error);
+  }
+}
+
+function closeDialog(dialog: HTMLDialogElement): void {
+  try {
+    if (dialog.open && typeof dialog.close === "function") dialog.close();
+  } catch {
+    dialog.removeAttribute("open");
+  }
+  dialog.removeAttribute("open");
+}
+
+function cacheNote(): string {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent || "");
+  if (ios) {
+    return `Downloading about ${formatDownload()}. If this iPhone runs out of memory, the error shows here.`;
+  }
+  return CACHE_NOTE;
+}
 
 function showAsleep(): void {
   acceptProgress = false;
@@ -172,6 +250,9 @@ function showAsleep(): void {
   bar.hidden = true;
   retry.hidden = true;
   wake.hidden = false;
+  wake.disabled = false;
+  wake.classList.remove("is-waking");
+  wake.textContent = "Wake up Wolf";
 }
 
 function setupInAppTip(): void {
@@ -205,13 +286,21 @@ async function copyPageLink(): Promise<void> {
 
 async function boot(): Promise<void> {
   if (phase === "loading" || phase === "generating") return;
+  const blocked = memoryRefusal();
+  if (blocked) {
+    engine?.release();
+    engine = null;
+    acceptProgress = false;
+    setPhase("error");
+    showFailure(new Error(blocked));
+    return;
+  }
   engine?.release();
   engine = null;
   acceptProgress = true;
   setPhase("loading");
-  retry.hidden = true;
-  wake.hidden = true;
-  showProgress(0, "Loading Wolf's runtime…", true);
+  markWaking();
+  showProgress(0, "Waking up...", true);
   try {
     engine = await loadEngine(
       (update) => {
@@ -364,7 +453,21 @@ function setPhase(next: Phase): void {
           : "Wolf is on the way…";
   send.hidden = next === "generating";
   stop.hidden = next !== "generating";
-  wake.hidden = next !== "asleep";
+  wake.hidden = next !== "asleep" && next !== "loading";
+  if (next === "loading") {
+    wake.hidden = false;
+    wake.disabled = true;
+    wake.classList.add("is-waking");
+    if (!wake.textContent?.startsWith("Waking up")) wake.textContent = "Waking up...";
+  } else if (next === "asleep") {
+    wake.disabled = false;
+    wake.classList.remove("is-waking");
+    wake.textContent = "Wake up Wolf";
+  } else if (next === "error") {
+    wake.disabled = false;
+    wake.classList.remove("is-waking");
+    retry.hidden = false;
+  }
   if (next !== "error") retry.hidden = true;
   syncSend();
   if (ready) resizeDraft();
@@ -377,38 +480,44 @@ function syncSend(): void {
 function showProgress(ratio: number, label: string, indeterminate: boolean): void {
   status.hidden = false;
   retry.hidden = true;
-  wake.hidden = true;
-  statusLabel.textContent = label;
-  statusNote.textContent = CACHE_NOTE;
+  wake.hidden = false;
+  wake.disabled = true;
+  wake.classList.add("is-waking");
+  const percent = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+  wake.textContent = indeterminate ? "Waking up..." : `Waking up... ${percent}%`;
+  statusLabel.textContent = indeterminate ? label : `${label} (${percent}%)`;
+  statusNote.textContent = cacheNote();
   bar.hidden = false;
   bar.classList.toggle("indeterminate", indeterminate);
-  const percent = Math.round(ratio * 100);
   barFill.style.width = indeterminate ? "40%" : `${percent}%`;
   bar.setAttribute("aria-valuenow", String(percent));
 }
 
 function showFailure(error: unknown): void {
+  acceptProgress = false;
+  if (phase !== "error") setPhase("error");
   status.hidden = false;
   wake.hidden = true;
+  wake.disabled = false;
+  wake.classList.remove("is-waking");
   retry.hidden = false;
   bar.hidden = true;
   bar.classList.remove("indeterminate");
   barFill.style.width = "0%";
   bar.setAttribute("aria-valuenow", "0");
-  statusLabel.textContent = friendlyError(error);
-  statusNote.textContent =
-    "Wolf needs a current Chrome, Edge, Safari, or Firefox, plus enough free memory for a small model. WebGPU is used on desktop when this browser has it.";
+  const raw = error instanceof Error ? error.message || error.name : String(error ?? "Wolf couldn't start.");
+  statusLabel.textContent = raw || "Wolf couldn't start.";
+  statusNote.textContent = failureNote(raw);
 }
 
-function friendlyError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  if (/out of memory|allocation|oom/i.test(message)) {
-    return "This device ran out of memory while loading the model. Close other tabs and try again.";
+function failureNote(raw: string): string {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent || "");
+  const memory = /out of memory|allocation|oom|memory|heap|too big|can't load|cannot load|jetsam/i.test(raw);
+  const died = /worker did not start|script error|worker failed|worker:/i.test(raw);
+  if (memory || (ios && died)) {
+    return `This browser can't keep Wolf's ${formatDownload()} model in memory. Close other apps, or open Wolf on a computer. ${raw}`;
   }
-  if (/failed to fetch|networkerror|network error|net::/i.test(message)) {
-    return "Wolf couldn't download the model. Check the connection and try again.";
-  }
-  return "Wolf couldn't start the model in this browser.";
+  return raw;
 }
 
 function resizeDraft(): void {

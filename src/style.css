@@ -39,6 +39,7 @@ body {
 }
 
 body {
+  min-height: 100vh;
   min-height: 100dvh;
 }
 
@@ -50,6 +51,10 @@ textarea {
 
 button {
   cursor: pointer;
+  touch-action: manipulation;
+  pointer-events: auto;
+  position: relative;
+  z-index: 3;
 }
 
 button:disabled {
@@ -96,7 +101,9 @@ button:disabled {
 .app {
   position: relative;
   z-index: 1;
+  min-height: 100vh;
   min-height: 100dvh;
+  height: 100vh;
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -105,11 +112,21 @@ button:disabled {
 
 .header,
 .status,
+.inapp,
 .log,
 .composer,
 footer {
   position: relative;
-  z-index: 1;
+  z-index: 2;
+  pointer-events: auto;
+}
+
+.header,
+.status,
+.inapp,
+.composer,
+footer {
+  flex-shrink: 0;
 }
 
 .header {
@@ -287,6 +304,15 @@ footer p,
 #wake {
   margin-top: 12px;
   min-height: 44px;
+  position: relative;
+  z-index: 4;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+#wake.is-waking:disabled {
+  opacity: 1;
+  cursor: progress;
 }
 
 .inapp {
@@ -419,6 +445,19 @@ dialog {
   color: var(--ink);
   padding: 22px 18px 18px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+}
+
+dialog[open] {
+  display: block;
+  position: fixed;
+  z-index: 6;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  pointer-events: auto;
 }
 
 dialog::backdrop {
