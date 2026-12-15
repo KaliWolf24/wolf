@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#07110c" />
+    <title>Wolf</title>
+    <meta
+      name="description"
+      content="Wolf is a chat that runs a small open-source model in your browser."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      html,
+      body {
+        background: #07110c;
+        color: #e8f2e7;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <svg class="pines" viewBox="0 0 1200 180" preserveAspectRatio="none" aria-hidden="true">
+      <path
+        fill="#04110b"
+        d="M0 180 L30 110 L70 180 L110 70 L160 180 L200 100 L250 180 L310 48 L370 180 L420 90 L480 180 L530 120 L590 180 L650 55 L720 180 L780 95 L840 180 L900 40 L970 180 L1030 100 L1090 180 L1150 75 L1200 180 Z"
+      />
+    </svg>
+    <div class="app" id="app" data-phase="loading">
+      <svg class="moon-svg" viewBox="0 0 100 100" aria-hidden="true">
+        <path
+          fill="#f3d7a4"
+          d="M68 12c-16 4-28 18-30 36-2 20 12 38 32 42-6 1-12 1-18 0C30 86 14 68 16 46 18 24 36 10 56 10c4 0 8 .6 12 2z"
+        />
+      </svg>
+      <header class="header">
+        <div class="brand">
+          <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="18" fill="#163026" />
+            <path fill="#e7f2e6" d="M16 30 24 8l8 20-8 2z" />
+            <path fill="#e7f2e6" d="M48 30 40 8 32 28l8 2z" />
+            <path fill="#e4b15a" d="M20 29 24 15l5 13z" />
+            <path fill="#e4b15a" d="M44 29 40 15l-5 13z" />
+            <ellipse cx="32" cy="38" rx="16" ry="14" fill="#e7f2e6" />
+            <ellipse cx="32" cy="47" rx="7" ry="5" fill="#c9d8cc" />
+            <ellipse cx="26" cy="36" rx="3" ry="3.3" fill="#e4b15a" />
+            <ellipse cx="38" cy="36" rx="3" ry="3.3" fill="#e4b15a" />
+            <ellipse cx="26" cy="36.4" rx="1.3" ry="1.7" fill="#14261c" />
+            <ellipse cx="38" cy="36.4" rx="1.3" ry="1.7" fill="#14261c" />
+            <ellipse cx="32" cy="45.5" rx="2" ry="1.4" fill="#14261c" />
+          </svg>
+          <div>
+            <h1>Wolf</h1>
+            <p class="tag">Night forest, on your device</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button
+            id="uncensored"
+            class="switch"
+            type="button"
+            role="switch"
+            aria-checked="false"
+          >
+            <span class="knob" aria-hidden="true"></span>
+            <span>Uncensored</span>
+          </button>
+          <button id="clear" class="ghost" type="button">Clear</button>
+        </div>
+      </header>
+
+      <section id="status" class="status">
+        <p id="status-label">Wolf is padding in…</p>
+        <div
+          id="bar"
+          class="bar indeterminate"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+          aria-label="Model loading"
+        >
+          <div id="bar-fill"></div>
+        </div>
+        <p id="status-note" class="note">
+          The first load downloads the model once. After that, your browser keeps it cached.
+        </p>
+        <button id="retry" class="solid" type="button" hidden>Try again</button>
+      </section>
+
+      <main id="log" class="log"></main>
+
+      <form id="composer" class="composer">
+        <label class="sr-only" for="draft">Message Wolf</label>
+        <textarea
+          id="draft"
+          rows="1"
+          maxlength="4000"
+          placeholder="Wolf is on the way…"
+          disabled
+        ></textarea>
+        <button id="send" class="solid" type="submit" disabled>Send</button>
+        <button id="stop" class="stop" type="button" hidden>Stop</button>
+      </form>
+
+      <footer>
+        <p>Open source · MIT License · chats stay in this browser</p>
+        <p id="model-line"></p>
+      </footer>
+    </div>
+
+    <p id="announce" class="sr-only" role="status"></p>
+
+    <dialog id="age-dialog" aria-labelledby="age-title" aria-describedby="age-copy">
+      <h2 id="age-title">Uncensored mode</h2>
+      <p id="age-copy">
+        Wolf can run uncensored for adults. That means swearing, roasting, dark humor, and
+        frank talk about mature topics. It still won't do sexual content involving minors, or
+        give real instructions for weapons, explosives, or seriously hurting someone.
+      </p>
+      <div class="dialog-actions">
+        <button id="age-yes" class="solid" type="button">I'm 18 or older</button>
+        <button id="age-no" class="ghost" type="button">Keep it milder</button>
+      </div>
+    </dialog>
+
+    <dialog id="clear-dialog" aria-labelledby="clear-title">
+      <h2 id="clear-title">Clear this chat?</h2>
+      <p>Wolf's greeting stays. Everything else in this chat goes.</p>
+      <div class="dialog-actions">
+        <button id="clear-yes" class="solid" type="button">Clear chat</button>
+        <button id="clear-no" class="ghost" type="button">Keep it</button>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

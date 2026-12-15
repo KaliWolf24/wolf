@@ -1,0 +1,21 @@
+{
+  "name": "wolf",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Wolf, a browser-only chat with a small open-source model.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173"
+  },
+  "dependencies": {
+    "@fontsource/fraunces": "5.3.2",
+    "@fontsource/outfit": "5.3.1",
+    "@huggingface/transformers": "4.3.2"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "vite": "8.4.3"
+  }
+}
