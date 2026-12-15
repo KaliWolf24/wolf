@@ -31,8 +31,8 @@
     <meta name="twitter:url" content="https://kaliwolf24.github.io/wolf/" />
     <link rel="icon" href="/wolf/favicon.svg" type="image/svg+xml" />
     <style>html,body{color:#e8f2e7;background:#07110c;margin:0}</style>
-    <script type="module" crossorigin src="/wolf/assets/index-Bu_oFqe5.js"></script>
-    <link rel="stylesheet" crossorigin href="/wolf/assets/index-DougCoq0.css">
+    <script type="module" crossorigin src="/wolf/assets/index-CD34ead8.js"></script>
+    <link rel="stylesheet" crossorigin href="/wolf/assets/index-oEXgwNFE.css">
   </head>
   <body>
     <noscript>
@@ -100,6 +100,7 @@
         <p id="status-note" class="note">
           Waking Wolf downloads the model once. After that, your browser keeps it cached.
         </p>
+        <p id="status-detail" class="detail" hidden></p>
         <div
           id="bar"
           class="bar"
@@ -190,8 +191,13 @@
           var wake = document.getElementById("wake");
           var status = document.getElementById("status");
           if (status) status.hidden = false;
-          if (label) label.textContent = text;
-          if (note) note.textContent = text;
+          if (label) label.textContent = "Wolf couldn't start the model in this browser.";
+          if (note) note.textContent = "Tap Try again. The line below is the error the browser reported.";
+          var detail = document.getElementById("status-detail");
+          if (detail) {
+            detail.hidden = false;
+            detail.textContent = "Details: " + text;
+          }
           if (retry) retry.hidden = false;
           if (bar) bar.hidden = true;
           if (wake) {
