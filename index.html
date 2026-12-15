@@ -52,7 +52,7 @@
         d="M0 180 L30 110 L70 180 L110 70 L160 180 L200 100 L250 180 L310 48 L370 180 L420 90 L480 180 L530 120 L590 180 L650 55 L720 180 L780 95 L840 180 L900 40 L970 180 L1030 100 L1090 180 L1150 75 L1200 180 Z"
       />
     </svg>
-    <div class="app" id="app" data-phase="loading">
+    <div class="app" id="app" data-phase="asleep">
       <svg class="moon-svg" viewBox="0 0 100 100" aria-hidden="true">
         <path
           fill="#f3d7a4"
@@ -95,22 +95,30 @@
         </div>
       </header>
 
+      <div id="inapp-tip" class="inapp" hidden>
+        <p>For best results open in Chrome or Safari</p>
+        <button id="copy-link" class="solid" type="button">Copy link</button>
+        <button id="dismiss-tip" class="ghost" type="button">Close</button>
+      </div>
+
       <section id="status" class="status">
-        <p id="status-label">Wolf is padding in…</p>
+        <p id="status-label">Wolf is asleep.</p>
+        <p id="status-note" class="note">
+          Waking Wolf downloads the model once. After that, your browser keeps it cached.
+        </p>
         <div
           id="bar"
-          class="bar indeterminate"
+          class="bar"
           role="progressbar"
           aria-valuemin="0"
           aria-valuemax="100"
           aria-valuenow="0"
           aria-label="Model loading"
+          hidden
         >
           <div id="bar-fill"></div>
         </div>
-        <p id="status-note" class="note">
-          The first load downloads the model once. After that, your browser keeps it cached.
-        </p>
+        <button id="wake" class="solid" type="button">Wake up Wolf</button>
         <button id="retry" class="solid" type="button" hidden>Try again</button>
       </section>
 
@@ -122,7 +130,7 @@
           id="draft"
           rows="1"
           maxlength="4000"
-          placeholder="Wolf is on the way…"
+          placeholder="Wake Wolf to start"
           disabled
         ></textarea>
         <button id="send" class="solid" type="submit" disabled>Send</button>

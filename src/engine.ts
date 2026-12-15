@@ -1,9 +1,8 @@
-import type { Message, ProgressInfo } from "@huggingface/transformers";
-import { MODEL_DTYPE, MODEL_ID } from "./model";
-import { systemPrompt } from "./persona";
+import { choosePlan, deviceLabel, type RunPlan } from "./plan";
+import type { WorkerIn, WorkerOut } from "./protocol";
 import type { ChatMessage } from "./storage";
 
-export type EngineKind = "webgpu" | "wasm";
+export type EngineKind = RunPlan["device"];
 
 export interface LoadUpdate {
   ratio: number;
@@ -18,189 +17,118 @@ export interface WolfEngine {
     onDelta: (text: string) => void,
   ): Promise<string>;
   stop(): void;
+  release(): void;
 }
 
-type Runtime = typeof import("@huggingface/transformers");
+export { deviceLabel };
 
-let runtimePromise: Promise<Runtime> | null = null;
-
-function loadRuntime(): Promise<Runtime> {
-  runtimePromise ??= import("@huggingface/transformers");
-  return runtimePromise;
+interface PendingReply {
+  id: number;
+  onDelta: (text: string) => void;
+  resolve: (text: string) => void;
+  reject: (error: Error) => void;
 }
 
-function configureRuntime(runtime: Runtime): void {
-  runtime.env.allowLocalModels = false;
-  runtime.env.useBrowserCache = true;
-  const wasm = runtime.env.backends.onnx.wasm as { numThreads?: number; proxy?: boolean } | undefined;
-  if (wasm) {
-    wasm.numThreads = 1;
-    // Run WASM off the main thread so tokens can stream and Stop can interrupt.
-    wasm.proxy = true;
-  }
-}
+export function loadEngine(
+  onProgress: (update: LoadUpdate) => void,
+  onCrash: (error: Error) => void,
+): Promise<WolfEngine> {
+  const worker = new Worker(new URL("./wolf.worker.ts", import.meta.url), { type: "module" });
+  let settled = false;
+  let pending: PendingReply | null = null;
+  let nextId = 0;
+  let crashed = false;
 
-export async function detectEngineKind(): Promise<EngineKind> {
-  const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } }).gpu;
-  if (!gpu) return "wasm";
-  try {
-    const adapter = await gpu.requestAdapter();
-    return adapter ? "webgpu" : "wasm";
-  } catch {
-    return "wasm";
-  }
-}
+  return new Promise<WolfEngine>((resolve, reject) => {
+    const rejectLoad = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      worker.terminate();
+      reject(error);
+    };
 
-function formatMB(bytes: number): string {
-  const mb = bytes / (1024 * 1024);
-  if (!Number.isFinite(mb) || mb <= 0) return "0 MB";
-  if (mb < 10) return `${mb.toFixed(1)} MB`;
-  return `${Math.round(mb)} MB`;
-}
-
-function mapProgress(info: ProgressInfo): LoadUpdate | null {
-  if (info.status === "progress_total") {
-    const ratio = info.total > 0 ? info.loaded / info.total : info.progress / 100;
-    const label =
-      ratio >= 0.995
-        ? "Getting the model ready on this device…"
-        : `Downloading the model… ${formatMB(info.loaded)} of ${formatMB(info.total)}`;
-    return { ratio: clamp(ratio), label };
-  }
-  if (info.status === "progress") {
-    const ratio = info.total > 0 ? info.loaded / info.total : info.progress / 100;
-    const label =
-      ratio >= 0.995
-        ? "Getting the model ready on this device…"
-        : `Downloading the model… ${formatMB(info.loaded)} of ${formatMB(info.total)}`;
-    return { ratio: clamp(ratio), label };
-  }
-  if (info.status === "initiate" || info.status === "download") {
-    return { ratio: 0, label: "Starting the model download…" };
-  }
-  if (info.status === "done") {
-    return { ratio: 1, label: "Getting the model ready on this device…" };
-  }
-  return null;
-}
-
-function clamp(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(1, value));
-}
-
-async function createPipeline(kind: EngineKind, onProgress: (update: LoadUpdate) => void) {
-  const runtime = await loadRuntime();
-  configureRuntime(runtime);
-  const generator = await runtime.pipeline("text-generation", MODEL_ID, {
-    dtype: MODEL_DTYPE,
-    device: kind,
-    progress_callback: (info: ProgressInfo) => {
-      const update = mapProgress(info);
-      if (update) onProgress(update);
-    },
-  });
-  return { runtime, generator };
-}
-
-export async function loadEngine(onProgress: (update: LoadUpdate) => void): Promise<WolfEngine> {
-  onProgress({ ratio: 0, label: "Loading Wolf's runtime…" });
-  const preferred = await detectEngineKind();
-  if (preferred === "wasm") {
-    onProgress({
-      ratio: 0,
-      label: "No WebGPU in this browser. Wolf will run on the built-in fallback, still on your device.",
-    });
-  }
-
-  let kind: EngineKind = preferred;
-  let loaded: Awaited<ReturnType<typeof createPipeline>>;
-  try {
-    loaded = await createPipeline(preferred, onProgress);
-  } catch (error) {
-    if (preferred === "wasm") throw error;
-    kind = "wasm";
-    onProgress({
-      ratio: 0,
-      label: "WebGPU didn't start. Switching to the built-in fallback…",
-    });
-    loaded = await createPipeline("wasm", onProgress);
-  }
-
-  return bindEngine(loaded.runtime, loaded.generator, kind);
-}
-
-function bindEngine(
-  runtime: Runtime,
-  generator: Awaited<ReturnType<Runtime["pipeline"]>>,
-  kind: EngineKind,
-): WolfEngine {
-  let stopping: InstanceType<Runtime["InterruptableStoppingCriteria"]> | null = null;
-  const chat = generator as unknown as {
-    tokenizer: ConstructorParameters<Runtime["TextStreamer"]>[0];
-    (
-      messages: Message[],
-      options: {
-        max_new_tokens: number;
-        do_sample: boolean;
-        temperature: number;
-        top_p: number;
-        repetition_penalty: number;
-        streamer: InstanceType<Runtime["TextStreamer"]>;
-        stopping_criteria: InstanceType<Runtime["InterruptableStoppingCriteria"]>;
-      },
-    ): Promise<unknown>;
-  };
-
-  return {
-    kind,
-    stop() {
-      stopping?.interrupt();
-    },
-    async generate(history, uncensored, onDelta) {
-      stopping = new runtime.InterruptableStoppingCriteria();
-      let full = "";
-      const streamer = new runtime.TextStreamer(chat.tokenizer, {
-        skip_prompt: true,
-        skip_special_tokens: true,
-        callback_function: (chunk) => {
-          full += chunk;
-          onDelta(full);
-        },
-      });
-
-      const recent = history
-        .filter((message) => message.content.trim().length > 0)
-        .slice(-8)
-        .map((message) => ({
-          role: message.role,
-          content: message.content.slice(0, 2000),
-        }));
-
-      const messages: Message[] = [
-        { role: "system", content: systemPrompt(uncensored) },
-        ...recent,
-      ];
-
-      try {
-        await chat(messages, {
-          max_new_tokens: 180,
-          do_sample: true,
-          temperature: 0.8,
-          top_p: 0.9,
-          repetition_penalty: 1.08,
-          streamer,
-          stopping_criteria: stopping,
-        });
-      } finally {
-        stopping = null;
+    worker.onerror = (event) => {
+      event.preventDefault();
+      const error = new Error(event.message || "Wolf couldn't start the model in this browser.");
+      if (!settled) {
+        rejectLoad(error);
+        return;
       }
+      crashed = true;
+      pending?.reject(error);
+      pending = null;
+      onCrash(error);
+    };
 
-      return full.replace(/\u0000/g, "").trim();
-    },
-  };
-}
+    worker.onmessage = (event: MessageEvent<WorkerOut>) => {
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "progress") {
+        onProgress({ ratio: data.ratio, label: data.label });
+        return;
+      }
+      if (data.type === "ready") {
+        if (settled) return;
+        settled = true;
+        resolve({
+          kind: data.kind,
+          stop() {
+            const message: WorkerIn = { type: "stop" };
+            worker.postMessage(message);
+          },
+          release() {
+            worker.terminate();
+          },
+          generate(history, uncensored, onDelta) {
+            if (crashed) {
+              return Promise.reject(new Error("Wolf couldn't start the model in this browser."));
+            }
+            const id = ++nextId;
+            return new Promise<string>((resolveReply, rejectReply) => {
+              if (pending) pending.reject(new Error("Wolf started another reply."));
+              pending = { id, onDelta, resolve: resolveReply, reject: rejectReply };
+              const message: WorkerIn = {
+                type: "generate",
+                id,
+                messages: history,
+                uncensored,
+              };
+              worker.postMessage(message);
+            });
+          },
+        });
+        return;
+      }
+      if (data.type === "delta" && pending && pending.id === data.id) {
+        pending.onDelta(data.text);
+        return;
+      }
+      if (data.type === "done" && pending && pending.id === data.id) {
+        const current = pending;
+        pending = null;
+        current.resolve(data.text);
+        return;
+      }
+      if (data.type === "error") {
+        const error = new Error(data.message);
+        if (pending && (data.id === undefined || pending.id === data.id)) {
+          const current = pending;
+          pending = null;
+          current.reject(error);
+          return;
+        }
+        if (!settled) rejectLoad(error);
+      }
+    };
 
-export function deviceLabel(kind: EngineKind): string {
-  return kind === "webgpu" ? "WebGPU" : "built-in fallback";
+    choosePlan()
+      .then((plan) => {
+        if (settled) return;
+        const message: WorkerIn = { type: "load", plan };
+        worker.postMessage(message);
+      })
+      .catch((error: unknown) => {
+        rejectLoad(error instanceof Error ? error : new Error(String(error)));
+      });
+  });
 }

@@ -4,7 +4,8 @@ import "@fontsource/outfit/latin-500.css";
 import "@fontsource/outfit/latin-600.css";
 import "./style.css";
 import { deviceLabel, loadEngine, type WolfEngine } from "./engine";
-import { MODEL_NAME } from "./model";
+import { MODEL_DTYPE, MODEL_NAME, formatDownload } from "./model";
+import { isInAppBrowser } from "./plan";
 import { WELCOME } from "./persona";
 import {
   loadAgeConfirmed,
@@ -18,7 +19,7 @@ import {
   type ChatMessage,
 } from "./storage";
 
-type Phase = "loading" | "ready" | "generating" | "error";
+type Phase = "asleep" | "loading" | "ready" | "generating" | "error";
 
 const app = must<HTMLElement>("app");
 const log = must<HTMLElement>("log");
@@ -32,6 +33,10 @@ const statusNote = must<HTMLElement>("status-note");
 const bar = must<HTMLElement>("bar");
 const barFill = must<HTMLElement>("bar-fill");
 const retry = must<HTMLButtonElement>("retry");
+const wake = must<HTMLButtonElement>("wake");
+const inAppTip = must<HTMLElement>("inapp-tip");
+const copyLink = must<HTMLButtonElement>("copy-link");
+const dismissTip = must<HTMLButtonElement>("dismiss-tip");
 const uncensoredButton = must<HTMLButtonElement>("uncensored");
 const clearButton = must<HTMLButtonElement>("clear");
 const modelLine = must<HTMLElement>("model-line");
@@ -43,10 +48,9 @@ const clearDialog = must<HTMLDialogElement>("clear-dialog");
 const clearYes = must<HTMLButtonElement>("clear-yes");
 const clearNo = must<HTMLButtonElement>("clear-no");
 
-const CACHE_NOTE =
-  "The first load downloads the model once. After that, your browser keeps it cached.";
+const CACHE_NOTE = `The first wake downloads about ${formatDownload()} once. After that, your browser keeps it cached.`;
 
-let phase: Phase = "loading";
+let phase: Phase = "asleep";
 let acceptProgress = false;
 let messages = seedMessages();
 let uncensored = loadUncensored();
@@ -57,9 +61,8 @@ let generation = 0;
 
 renderAll();
 syncUncensored();
-statusNote.textContent = CACHE_NOTE;
-setPhase("loading");
-showProgress(0, "Wolf is padding in…", true);
+showAsleep();
+setupInAppTip();
 
 if (!loadAsked()) {
   ageDialog.showModal();
@@ -118,6 +121,23 @@ retry.addEventListener("click", () => {
   void boot();
 });
 
+wake.addEventListener("click", () => {
+  void boot();
+});
+
+dismissTip.addEventListener("click", () => {
+  inAppTip.hidden = true;
+  try {
+    sessionStorage.setItem("wolf.inapp", "hidden");
+  } catch {
+    // The tip stays dismissed for this page view.
+  }
+});
+
+copyLink.addEventListener("click", () => {
+  void copyPageLink();
+});
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   void sendDraft();
@@ -143,22 +163,75 @@ log.addEventListener("scroll", () => {
   pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 96;
 });
 
-void boot();
+function showAsleep(): void {
+  acceptProgress = false;
+  setPhase("asleep");
+  status.hidden = false;
+  statusLabel.textContent = "Wolf is asleep.";
+  statusNote.textContent = `Waking Wolf downloads about ${formatDownload()} once. After that, your browser keeps it cached.`;
+  bar.hidden = true;
+  retry.hidden = true;
+  wake.hidden = false;
+}
+
+function setupInAppTip(): void {
+  if (!isInAppBrowser(navigator.userAgent)) return;
+  try {
+    if (sessionStorage.getItem("wolf.inapp") === "hidden") return;
+  } catch {
+    // Show the tip when storage is blocked.
+  }
+  inAppTip.hidden = false;
+}
+
+async function copyPageLink(): Promise<void> {
+  const url = location.href;
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = url;
+    area.setAttribute("readonly", "");
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  copyLink.textContent = "Copied";
+  window.setTimeout(() => {
+    copyLink.textContent = "Copy link";
+  }, 1600);
+}
 
 async function boot(): Promise<void> {
+  if (phase === "loading" || phase === "generating") return;
+  engine?.release();
   engine = null;
   acceptProgress = true;
   setPhase("loading");
   retry.hidden = true;
-  showProgress(0, "Wolf is padding in…", true);
+  wake.hidden = true;
+  showProgress(0, "Loading Wolf's runtime…", true);
   try {
-    engine = await loadEngine((update) => {
-      if (!acceptProgress) return;
-      const indeterminate = update.ratio <= 0;
-      showProgress(update.ratio, update.label, indeterminate);
-    });
+    engine = await loadEngine(
+      (update) => {
+        if (!acceptProgress) return;
+        const indeterminate = update.ratio <= 0;
+        showProgress(update.ratio, update.label, indeterminate);
+      },
+      (error) => {
+        engine?.release();
+        engine = null;
+        acceptProgress = false;
+        modelLine.textContent = "";
+        setPhase("error");
+        showFailure(error);
+      },
+    );
     acceptProgress = false;
-    modelLine.textContent = `${MODEL_NAME} · ${deviceLabel(engine.kind)}`;
+    app.dataset.device = engine.kind;
+    app.dataset.dtype = MODEL_DTYPE;
+    modelLine.textContent = `${MODEL_NAME} · ${MODEL_DTYPE} · ${deviceLabel(engine.kind)}`;
     status.hidden = true;
     setPhase("ready");
     draft.focus();
@@ -280,15 +353,19 @@ function setPhase(next: Phase): void {
   phase = next;
   app.dataset.phase = next;
   const ready = next === "ready";
-  draft.disabled = next === "loading" || next === "error";
+  draft.disabled = next === "asleep" || next === "loading" || next === "error";
   draft.placeholder =
     next === "ready" || next === "generating"
       ? "Say something to Wolf"
       : next === "error"
         ? "Wolf isn't ready yet"
-        : "Wolf is on the way…";
+        : next === "asleep"
+          ? "Wake Wolf to start"
+          : "Wolf is on the way…";
   send.hidden = next === "generating";
   stop.hidden = next !== "generating";
+  wake.hidden = next !== "asleep";
+  if (next !== "error") retry.hidden = true;
   syncSend();
   if (ready) resizeDraft();
 }
@@ -300,8 +377,10 @@ function syncSend(): void {
 function showProgress(ratio: number, label: string, indeterminate: boolean): void {
   status.hidden = false;
   retry.hidden = true;
+  wake.hidden = true;
   statusLabel.textContent = label;
   statusNote.textContent = CACHE_NOTE;
+  bar.hidden = false;
   bar.classList.toggle("indeterminate", indeterminate);
   const percent = Math.round(ratio * 100);
   barFill.style.width = indeterminate ? "40%" : `${percent}%`;
@@ -310,13 +389,15 @@ function showProgress(ratio: number, label: string, indeterminate: boolean): voi
 
 function showFailure(error: unknown): void {
   status.hidden = false;
+  wake.hidden = true;
   retry.hidden = false;
+  bar.hidden = true;
   bar.classList.remove("indeterminate");
   barFill.style.width = "0%";
   bar.setAttribute("aria-valuenow", "0");
   statusLabel.textContent = friendlyError(error);
   statusNote.textContent =
-    "Wolf needs a current Chrome, Edge, Safari, or Firefox, plus enough free memory for a small model. WebGPU is used when this browser has it.";
+    "Wolf needs a current Chrome, Edge, Safari, or Firefox, plus enough free memory for a small model. WebGPU is used on desktop when this browser has it.";
 }
 
 function friendlyError(error: unknown): string {

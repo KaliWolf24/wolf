@@ -283,8 +283,35 @@ footer p,
   animation: slide 1.15s ease-in-out infinite;
 }
 
-#retry {
+#retry,
+#wake {
   margin-top: 12px;
+  min-height: 44px;
+}
+
+.inapp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 4px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(228, 177, 90, 0.12);
+  border: 1px solid rgba(228, 177, 90, 0.35);
+}
+
+.inapp p {
+  margin: 0;
+  flex: 1 1 180px;
+  color: var(--ink);
+  font-size: 0.86rem;
+}
+
+.inapp .solid,
+.inapp .ghost {
+  min-height: 36px;
+  padding: 0 12px;
 }
 
 .log {
