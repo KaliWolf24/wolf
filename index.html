@@ -31,8 +31,8 @@
     <meta name="twitter:url" content="https://kaliwolf24.github.io/wolf/" />
     <link rel="icon" href="/wolf/favicon.svg" type="image/svg+xml" />
     <style>html,body{color:#e8f2e7;background:#07110c;margin:0}</style>
-    <script type="module" crossorigin src="/wolf/assets/index-CLZCdAMq.js"></script>
-    <link rel="stylesheet" crossorigin href="/wolf/assets/index-B7NmqgIg.css">
+    <script type="module" crossorigin src="/wolf/assets/index-Bu_oFqe5.js"></script>
+    <link rel="stylesheet" crossorigin href="/wolf/assets/index-DougCoq0.css">
   </head>
   <body>
     <noscript>
@@ -47,7 +47,12 @@
         d="M0 180 L30 110 L70 180 L110 70 L160 180 L200 100 L250 180 L310 48 L370 180 L420 90 L480 180 L530 120 L590 180 L650 55 L720 180 L780 95 L840 180 L900 40 L970 180 L1030 100 L1090 180 L1150 75 L1200 180 Z"
       />
     </svg>
-    <div class="app" id="app" data-phase="asleep">
+      <div class="app" id="app" data-phase="asleep">
+      <div id="inapp-tip" class="inapp" hidden>
+        <p>Open in Safari or Chrome</p>
+        <button id="copy-link" class="solid" type="button">Copy link</button>
+        <button id="dismiss-tip" class="ghost" type="button">Close</button>
+      </div>
       <svg class="moon-svg" viewBox="0 0 100 100" aria-hidden="true">
         <path
           fill="#f3d7a4"
@@ -89,12 +94,6 @@
           <button id="clear" class="ghost" type="button">Clear</button>
         </div>
       </header>
-
-      <div id="inapp-tip" class="inapp" hidden>
-        <p>For best results open in Chrome or Safari</p>
-        <button id="copy-link" class="solid" type="button">Copy link</button>
-        <button id="dismiss-tip" class="ghost" type="button">Close</button>
-      </div>
 
       <section id="status" class="status">
         <p id="status-label">Wolf is asleep.</p>
@@ -162,5 +161,77 @@
       </div>
     </dialog>
 
+    <script>
+      (function () {
+        function inApp(ua) {
+          if (
+            /GSA\/|GoogleApp\/|\bFBAN\/|\bFBAV\/|FB_IAB|FB4A|Instagram|Snapchat|\bTwitter|Telegram|Grok|Musical\.ly|Bytedance|TikTok|Line\//i.test(
+              ua,
+            )
+          ) {
+            return true;
+          }
+          var ios = /iPhone|iPad|iPod/i.test(ua);
+          if (!ios || !/AppleWebKit/i.test(ua)) return false;
+          if (!/Safari\//.test(ua)) return true;
+          if (!/CriOS\/|FxiOS\//.test(ua) && !/Version\//.test(ua)) return true;
+          return false;
+        }
+        var tip = document.getElementById("inapp-tip");
+        if (tip && inApp(navigator.userAgent || "")) tip.hidden = false;
+
+        function showError(message) {
+          if (window.__wolfBooted) return;
+          var text = message ? String(message) : "Wolf hit a snag in this browser.";
+          var label = document.getElementById("status-label");
+          var note = document.getElementById("status-note");
+          var retry = document.getElementById("retry");
+          var bar = document.getElementById("bar");
+          var wake = document.getElementById("wake");
+          var status = document.getElementById("status");
+          if (status) status.hidden = false;
+          if (label) label.textContent = text;
+          if (note) note.textContent = text;
+          if (retry) retry.hidden = false;
+          if (bar) bar.hidden = true;
+          if (wake) {
+            wake.disabled = false;
+            wake.hidden = true;
+          }
+        }
+
+        window.addEventListener("error", function (event) {
+          if (!event || (event.target && event.target !== window)) return;
+          if (!event.message || window.__wolfBooted) return;
+          showError(event.message);
+        });
+        window.addEventListener("unhandledrejection", function (event) {
+          if (window.__wolfBooted) return;
+          var reason = event && event.reason;
+          var text = reason && reason.message ? reason.message : String((reason || "Wolf hit a snag in this browser."));
+          showError(text);
+        });
+
+        var wake = document.getElementById("wake");
+        if (wake) {
+          wake.addEventListener("click", function () {
+            window.__wolfWake = true;
+            wake.disabled = true;
+            wake.textContent = "Waking up...";
+            var label = document.getElementById("status-label");
+            var bar = document.getElementById("bar");
+            var status = document.getElementById("status");
+            if (status) status.hidden = false;
+            if (label) label.textContent = "Waking up...";
+            if (bar) bar.hidden = false;
+            window.setTimeout(function () {
+              if (!window.__wolfBooted) {
+                showError("Wolf's loader did not start. Open this page in Safari or Chrome.");
+              }
+            }, 8000);
+          });
+        }
+      })();
+    </script>
   </body>
 </html>
